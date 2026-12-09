@@ -1,0 +1,25 @@
+{
+  "appId": "com.anekdot.facts",
+  "appName": "Anekdot",
+  "webDir": "www",
+  "backgroundColor": "#0b0d12",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0b0d12",
+    "scheme": "Anekdot"
+  },
+  "android": {
+    "backgroundColor": "#0b0d12"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#0b0d12",
+      "showSpinner": false
+    },
+    "LocalNotifications": {
+      "iconColor": "#E9B44C"
+    }
+  }
+}

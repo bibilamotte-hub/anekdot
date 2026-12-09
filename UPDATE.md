@@ -7,7 +7,7 @@ This file is read by the automatic update task (every Monday, Wednesday and Frid
 1. Run `python3 -I tools/check.py --list` to see every topic that already exists. **Never repeat a topic**, even with different wording. Also avoid facts that are too close (same person, same event, same Wikipedia page).
 2. Write **8 new facts** in English and append them to the end of `items` in `data/anecdotes.json`:
    - Spread them across categories, favouring the ones with the fewest facts (one fact per category if possible).
-   - Mix eras, continents and subjects: history, geopolitics, science, space, nature, body & medicine, inventions, arts & culture.
+   - Mix eras, continents and subjects (Asia, Africa, Oceania and the seas & poles have the fewest facts: favour them): history, geopolitics, science, space, nature, body & medicine, inventions, arts & culture.
    - About 1 in 4 should be `"format": "carrousel"`, the rest `"video"`.
 3. Set `"updated"` at the top of the file to today's date.
 4. Run `python3 -I tools/check.py --online`. Fix every ✗ error (usually a Wikipedia title that doesn't exist: search en.wikipedia.org for the exact article title). A "no image" warning is acceptable but prefer a page that has an image. If Wikipedia is rate-limiting, wait a minute and retry.
@@ -22,12 +22,17 @@ This file is read by the automatic update task (every Monday, Wednesday and Frid
  "more":"One extra 'Did you know?' detail.",
  "wiki":"Exact English Wikipedia article title",
  "tags":["two","tags"],
- "added":"YYYY-MM-DD"}
+ "added":"YYYY-MM-DD",
+ "year":1969,
+ "region":"space"}
 ```
 
 - `id`: category prefix + next free number — history `his`, geopolitics `geo`, science `sci`, space `spa`, nature `nat`, body `bod`, inventions `inv`, culture `cul`.
 - `text`: 2 to 4 short sentences (they become narrated captions, so keep each under ~25 words). Put numbers and dates in digits: they get highlighted.
 - `emoji`: 2 or 3 emojis that illustrate the fact (one per scene).
+- `year` (optional): the year the fact is anchored to (an event, a discovery, an invention), negative for BC (`-30` = 30 BC). Leave it out for timeless facts (e.g. how the heart works). It places the fact in the **Time Machine** and powers "Which came first?" quiz questions.
+- `region` (required): where it happens — `europe`, `asia`, `africa`, `americas`, `oceania`, `oceans` (seas & poles), `space`, or `world` (everywhere / not tied to a place).
+- Quiz questions are generated automatically from the numbers in the title and sentences, so a precise figure in digits makes a better quiz.
 - `added`: today's date. Facts added in the last 7 days get a "New" badge and are shown first.
 
 ## Accuracy rules (important)

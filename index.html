@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0b0d12">
 <meta name="description" content="Anekdot — swipe through bite-sized facts about history, geopolitics, science and more.">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Anekdot">
@@ -18,6 +19,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="features.css">
 </head>
 <body>
 <div id="app">
@@ -28,7 +30,7 @@
 
   <section class="view on" id="view-feed">
     <div class="feed-top">
-      <button class="icon-btn" data-go="explore" aria-label="Search" data-icon="search"></button>
+      <button class="goal-ring" id="goal-ring" aria-label="Daily goal"></button>
       <div class="feed-tabs" role="tablist">
         <button data-ft="fol" role="tab">Following</button>
         <button data-ft="fy" class="on" role="tab">For You</button>
@@ -41,6 +43,7 @@
   </section>
 
   <section class="view" id="view-explore"></section>
+  <section class="view" id="view-play"></section>
   <section class="view" id="view-create"></section>
   <section class="view" id="view-library"></section>
   <section class="view" id="view-profile"></section>
@@ -54,7 +57,7 @@
   <nav id="tabbar">
     <button data-view="feed" class="on"><span data-icon="home"></span><b>Home</b></button>
     <button data-view="explore"><span data-icon="compass"></span><b>Explore</b></button>
-    <button data-view="create" class="create" aria-label="Create"><i data-icon="plus"></i></button>
+    <button data-view="play" class="create" aria-label="Play"><i data-icon="spark"></i><b>Play</b></button>
     <button data-view="library"><span data-icon="bookmark"></span><b>Saved</b></button>
     <button data-view="profile"><span data-icon="user"></span><b>Profile</b></button>
   </nav>
@@ -62,6 +65,10 @@
   <div id="sheets"></div>
   <div id="toast" role="status" aria-live="polite"></div>
 </div>
+<script src="js/native.js"></script>
+<script src="js/game.js"></script>
+<script src="js/play.js"></script>
+<script src="js/studio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

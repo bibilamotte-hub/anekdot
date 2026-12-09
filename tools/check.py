@@ -14,6 +14,7 @@ DATA = ROOT / "data" / "anecdotes.json"
 PREFIX = {"history": "his", "geopolitics": "geo", "science": "sci", "space": "spa",
           "nature": "nat", "body": "bod", "inventions": "inv", "culture": "cul"}
 FORMATS = {"video", "carrousel"}
+REGIONS = {"europe", "asia", "africa", "americas", "oceania", "oceans", "space", "world"}
 FIELDS = ("id", "cat", "format", "emoji", "title", "text", "more", "wiki", "tags", "added")
 STOP = {"the", "and", "was", "for", "that", "with", "its", "his", "her", "are", "than", "from", "this", "into",
         "has", "had", "have", "you", "your", "not", "but", "they", "their", "were", "been", "which", "about"}
@@ -71,6 +72,10 @@ def main():
             errors.append(f"{iid}: 'emoji' must be a list of 1 to 4 emojis")
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", it["added"]):
             errors.append(f"{iid}: invalid 'added' date")
+        if it.get("region") not in REGIONS:
+            errors.append(f"{iid}: 'region' must be one of {', '.join(sorted(REGIONS))}")
+        if "year" in it and not (isinstance(it["year"], int) and -5000 <= it["year"] <= 2100):
+            errors.append(f"{iid}: 'year' must be an integer (negative for BC)")
         if iid in ids:
             errors.append(f"duplicate id: {iid}")
         ids.add(iid)

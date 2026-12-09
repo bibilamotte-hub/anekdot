@@ -49,6 +49,14 @@ const ICON = {
   ext: ic('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
   replay: ic('<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/>'),
   next: ic('<path d="M12 5v14M6 13l6 6 6-6"/>'),
+  spark: ic('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>'),
+  bolt: ic('<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>'),
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>',
+  prev: ic('<path d="M18 6v12L9 12zM6 6v12"/>'),
+  skip: ic('<path d="M6 6v12l9-6zM18 6v12"/>'),
+  clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  globe: ic('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>'),
+  download: ic('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
 };
 
 const CATS = {
@@ -62,18 +70,35 @@ const CATS = {
   culture:     { name: 'Arts & Culture',  ch: 'Muse',     handle: 'muse',     icon: '🎭', color: '#E07BE0', bio: 'Art, words, sport and culture behind the scenes.' },
 };
 const cat = k => CATS[k] || CATS.culture;
+const REGIONS = {
+  europe: ['Europe', '🏰'], asia: ['Asia', '🏯'], africa: ['Africa', '🌍'], americas: ['Americas', '🗽'],
+  oceania: ['Oceania', '🦘'], oceans: ['Seas & poles', '🌊'], space: ['Space', '🚀'], world: ['Everywhere', '🌐'],
+};
+const PUBLIC_URL = 'https://bibilamotte-hub.github.io/anekdot/';
+const ISSUES_URL = 'https://github.com/bibilamotte-hub/anekdot/issues/new';
+const VERSION = '2.0.0';
+const fmtYear = y => y == null ? '' : y < 0 ? `${-y} BC` : String(y);
+
+// tiny event bus + extension registry (features live in js/*.js)
+const BUS = {};
+const on = (ev, fn) => { (BUS[ev] = BUS[ev] || []).push(fn); };
+const emit = (ev, ...args) => { (BUS[ev] || []).forEach(fn => { try { fn(...args); } catch (e) { console.error(ev, e); } }); };
+const EXT = { views: {}, slides: {}, share: [] };
 
 // ---------------------------------------------------------------- local state
 const LS = 'anekdot:en:v1';
 const DEF = {
   liked: {}, saved: {}, seen: {}, hist: [], aff: {}, follows: {}, comments: {}, posts: [], learned: {},
-  settings: { voice: true, rate: 1, voiceName: '', auto: false },
+  settings: { voice: true, rate: 1, voiceName: '', auto: false, textScale: 1, calm: false, haptics: true, music: true, reminder: '' },
   streak: { last: '', count: 0 }, name: 'Curious', handle: 'me',
+  xp: 0, badges: {}, goal: 5, onboarded: false, daily: {}, knew: {}, muted: {},
+  quiz: { played: 0, best: 0, answered: 0, correct: 0, perfect: 0 }, stats: { listened: 0, shared: 0, videos: 0, dailyDone: 0 },
 };
 const S = (() => {
   try {
     const s = JSON.parse(localStorage.getItem(LS) || '{}');
-    return { ...structuredClone(DEF), ...s, settings: { ...DEF.settings, ...(s.settings || {}) } };
+    const d = structuredClone(DEF);
+    return { ...d, ...s, settings: { ...d.settings, ...(s.settings || {}) }, quiz: { ...d.quiz, ...(s.quiz || {}) }, stats: { ...d.stats, ...(s.stats || {}) } };
   } catch { return structuredClone(DEF); }
 })();
 let saveT;
@@ -90,6 +115,7 @@ function markSeen(a) {
   S.seen[a.id] = (S.seen[a.id] || 0) + 1;
   S.hist = [a.id, ...S.hist.filter(x => x !== a.id)].slice(0, 400);
   save();
+  emit('seen', a);
 }
 function markLearned(a) {
   if (S.learned[a.id]) return false;
@@ -98,6 +124,7 @@ function markLearned(a) {
   const t = dayStr(0), y = dayStr(-1);
   if (S.streak.last !== t) { S.streak.count = S.streak.last === y ? S.streak.count + 1 : 1; S.streak.last = t; }
   save();
+  emit('learned', a);
   return true;
 }
 
@@ -107,10 +134,17 @@ const allItems = () => [...S.posts.map(p => ({ ...p, mine: true })), ...ITEMS];
 const reindex = () => { BYID = new Map(allItems().map(a => [a.id, a])); };
 const isNew = a => !a.mine && a.added > (META.firstBatch || '') && a.added >= dayStr(-7);
 
+const isNativeShell = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+async function getJSON(u, ms) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(u, { cache: 'no-cache', signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
 async function loadData() {
-  const r = await fetch('data/anecdotes.json', { cache: 'no-cache' });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  META = await r.json();
+  let j = null;
+  if (isNativeShell()) { try { j = await getJSON(PUBLIC_URL + 'data/anecdotes.json', 4000); } catch {} }
+  if (!j) j = await getJSON('data/anecdotes.json', 15000);
+  META = j;
   ITEMS = (META.items || []).filter(a => a && a.id && a.title && Array.isArray(a.text));
   reindex();
 }
@@ -222,6 +256,26 @@ function confetti(el) {
   el.append(box);
   setTimeout(() => box.remove(), 1700);
 }
+// Big numbers in the hook count up from zero (38 minutes, 100,000 beats…)
+function countUp(els, delay = 0) {
+  if (S.settings.calm) return;
+  els.forEach(el => {
+    const raw = el.dataset.raw || el.textContent; el.dataset.raw = raw;
+    const m = raw.match(/^([^\d]*)(\d{1,3}(?:,\d{3})+|\d+)([^\d]*)$/);
+    if (!m) return;
+    const target = +m[2].replace(/,/g, ''), commas = m[2].includes(',');
+    if (target < 10 || (target >= 1000 && target <= 2100 && !commas)) return; // skip tiny numbers and years
+    const t0 = performance.now() + delay, dur = 1100;
+    const f = n => commas ? n.toLocaleString('en-US') : String(n);
+    el.textContent = m[1] + f(0) + m[3];
+    const step = now => {
+      const k = Math.max(0, Math.min(1, (now - t0) / dur)), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = m[1] + f(Math.round(target * e)) + m[3];
+      if (k < 1 && el.isConnected) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
 const motesHTML = () => Array.from({ length: 14 }, () =>
   `<i style="--x:${rnd(0, 100)}%;--s:${rnd(2, 6).toFixed(1)}px;--t:${rnd(7, 15).toFixed(1)}s;--del:-${rnd(0, 15).toFixed(1)}s;--dx:${rnd(-30, 30).toFixed(0)}px"></i>`).join('');
 // Each scene nudges the photo towards a different area (a slow "camera move").
@@ -238,7 +292,7 @@ class VideoPlayer {
   }
   dur(i) { return estimate(this.scenes[i]) + (i === 0 ? 0.9 : 0.6); }
   off(i) { let s = 0; for (let k = 0; k < i; k++) s += this.dur(k); return s; }
-  start() { this.stop(); this.scene = 0; this.t = 0; this.done = false; this.el.classList.remove('ended'); this.show(); this.play(); }
+  start() { this.stop(); this.scene = 0; this.t = 0; this.done = false; this.el.classList.remove('ended'); this.show(); this.play(); countUp($$('.hook .w.num', this.el), 350); }
   play() {
     if (this.playing) return;
     if (this.done) { this.start(); return; }
@@ -349,6 +403,7 @@ class CarouselPlayer {
 function chOf(a) { return a.mine ? { ...cat(a.cat), ch: S.name, handle: S.handle, icon: (S.name || '?')[0].toUpperCase() } : cat(a.cat); }
 
 function renderSlide(a) {
+  if (a.kind && EXT.slides[a.kind]) return EXT.slides[a.kind](a);
   const c = cat(a.cat), who = chOf(a);
   const fmt = a.format === 'carrousel' ? 'carrousel' : 'video';
   const emoji = Array.isArray(a.emoji) && a.emoji.length ? a.emoji : [c.icon];
@@ -477,7 +532,7 @@ function setSave(a, on) {
   toast(on ? 'Saved to your collection' : 'Removed from your collection');
 }
 function setFollow(k, on) {
-  if (on) S.follows[k] = Date.now(); else delete S.follows[k];
+  if (on) { S.follows[k] = Date.now(); delete S.muted[k]; } else delete S.follows[k];
   affinity(k, on ? 3 : -2);
   $$(`.slide[data-cat="${k}"] .follow`).forEach(f => { f.classList.toggle('on', on); f.textContent = on ? '✓' : '+'; });
   $$(`[data-follow="${k}"]`).forEach(b => { b.classList.toggle('on', on); if (b.dataset.label !== 'no') b.textContent = on ? 'Following ✓' : 'Follow'; });
@@ -493,6 +548,7 @@ function score(a) {
   if (S.learned[a.id]) s -= 2;
   s += Math.tanh((S.aff[a.cat] || 0) / 12) * 2.4; // your tastes (likes, saves, finished facts)
   if (S.follows[a.cat]) s += 0.9;
+  if (S.muted[a.cat]) s -= 4;
   if (isNew(a)) s += 2.5;                          // fresh drops rise to the top
   if (a.mine && !seen) s += 0.5;
   return s + Math.random() * 1.8;                   // a bit of randomness for discovery
@@ -529,6 +585,7 @@ function makeSource(filter) {
   };
 }
 const fySource = makeSource(() => true);
+{ const base = fySource.more.bind(fySource); fySource.more = n => { const out = base(n); return EXT.interleave ? EXT.interleave(out) : out; }; }
 const folSource = makeSource(a => !!S.follows[a.cat]);
 
 // ---------------------------------------------------------------- feed
@@ -558,7 +615,7 @@ class Feed {
     if (!this.active) return;
     const s = this.active;
     s.player.stop(); s.classList.remove('active'); clearTimeout(this.seenT);
-    if (Date.now() - this.since < 2000 && !S.liked[s.item.id]) affinity(s.item.cat, -0.5); // skipped quickly
+    if (!s.item.kind && Date.now() - this.since < 2000 && !S.liked[s.item.id]) affinity(s.item.cat, -0.5); // skipped quickly
     this.active = null;
   }
   activate(s) {
@@ -576,7 +633,8 @@ class Feed {
     const s = this.active; if (!s) return;
     s.player.start();
     clearTimeout(this.seenT);
-    this.seenT = setTimeout(() => { if (this.active === s && !this.suspended) markSeen(s.item); }, 1500);
+    if (!s.item.kind) this.seenT = setTimeout(() => { if (this.active === s && !this.suspended) markSeen(s.item); }, 1500);
+    emit('slide', s.item, s);
   }
   suspend() { this.suspended = true; if (this.active) { this.active.player.stop(); clearTimeout(this.seenT); } }
   resume() { this.suspended = false; if (this.active) this.begin(); }
@@ -629,6 +687,8 @@ function go(view) {
   if (view === 'library') renderLibrary();
   if (view === 'profile') renderProfile();
   if (view === 'create') renderCreate();
+  if (EXT.views[view]) EXT.views[view]($('#view-' + view));
+  emit('view', view);
 }
 
 function openViewer(list, id) {
@@ -646,6 +706,7 @@ function closeViewer() {
   $('#viewer').classList.remove('open'); $('#viewer').setAttribute('aria-hidden', 'true');
   if (location.hash.startsWith('#/a/')) history.replaceState(null, '', location.pathname + location.search);
   if (currentView === 'feed' && !$('#page').classList.contains('open')) mainFeed().resume();
+  emit('progress');
 }
 function openPage(html) {
   const p = $('#page');
@@ -724,6 +785,7 @@ function renderExploreBody() {
   $$('.cat', body).forEach(b => b.onclick = () => openChannel(b.dataset.cat));
   wireTiles($('#ex-new', body), fresh);
   wireTiles($('#ex-unseen', body), unseen);
+  emit('explore', body);
 }
 
 // ---------------------------------------------------------------- Channel page
@@ -767,6 +829,13 @@ function renderLibrary() {
 
 // ---------------------------------------------------------------- Profile
 function isStandalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+function applyPrefs() {
+  const r = $('#app');
+  r.style.setProperty('--ts', S.settings.textScale || 1);
+  r.classList.toggle('calm', !!S.settings.calm);
+}
+function setRow(label, sub, ctl, id = '') { return `<div class="set"><label ${id ? `for="${id}"` : ''}>${label}${sub ? `<small>${sub}</small>` : ''}</label>${ctl}</div>`; }
+const sw = (id, on) => `<span class="switch"><input id="${id}" type="checkbox" ${on ? 'checked' : ''}><i></i></span>`;
 function renderProfile() {
   const v = $('#view-profile');
   const learned = Object.keys(S.learned).length, seen = Object.keys(S.seen).length;
@@ -774,35 +843,67 @@ function renderProfile() {
   const voices = Narrator.voices();
   const lastUpdate = META.updated ? fmtDate(META.updated) : '—';
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const native = isNativeShell();
+  const ts = S.settings.textScale || 1;
   v.innerHTML = `<div class="pad">
     <div class="me"><div class="avatar">${esc((S.name || '?')[0].toUpperCase())}</div>
-      <div><h2>${esc(S.name)} <button id="edit-name" aria-label="Edit name">${ICON.edit}</button></h2><div class="h">@${esc(S.handle)}</div></div></div>
+      <div style="flex:1;min-width:0"><h2>${esc(S.name)} <button id="edit-name" aria-label="Edit name">${ICON.edit}</button></h2><div class="h">@${esc(S.handle)}</div></div>
+      <button class="btn ghost sm" id="new-post">${ICON.plus} Post</button></div>
+    <div id="pf-game"></div>
     <div class="kpis">
       <div class="kpi"><b>${seen}</b><span>seen</span></div>
       <div class="kpi"><b>${learned}</b><span>learned</span></div>
       <div class="kpi fire"><b>${streak}🔥</b><span>day streak</span></div>
-      <div class="kpi"><b>${Object.keys(S.liked).length}</b><span>likes</span></div>
+      <div class="kpi"><b>${S.quiz.correct}</b><span>quiz right</span></div>
     </div>
-    ${ios && !isStandalone() ? `<div class="install"><b>📲 Install on your iPhone</b><span>In Safari, tap <em>Share</em> <span class="ios-share">⬆︎</span> then <em>Add to Home Screen</em>. Anekdot will open full-screen like a real app.</span></div>` : ''}
+    ${ios && !isStandalone() && !native ? `<div class="install"><b>📲 Install on your iPhone</b><span>In Safari, tap <em>Share</em> <span class="ios-share">⬆︎</span> then <em>Add to Home Screen</em>. Anekdot will open full-screen like a real app.</span></div>` : ''}
+    <div id="pf-badges"></div>
     <h3 class="sec">Following</h3>
     <div class="chips">${Object.entries(CATS).map(([k, c]) => `<button class="chip-btn ${S.follows[k] ? 'on' : ''}" style="--c:${c.color}" data-follow="${k}" data-label="no">${c.icon} ${esc(c.ch)}</button>`).join('')}</div>
     <h3 class="sec">My posts · ${S.posts.length}</h3>
-    ${gridHTML(S.posts.map(p => ({ ...p, mine: true }))) || '<div class="no-cmt" style="text-align:left;padding:0">Post your own fact with the + button.</div>'}
-    <h3 class="sec">Settings</h3>
+    ${gridHTML(S.posts.map(p => ({ ...p, mine: true }))) || '<div class="no-cmt" style="text-align:left;padding:0">Post your own fact with the Post button.</div>'}
+    <h3 class="sec">Narration</h3>
     <div class="settings">
-      ${TTS ? `<div class="set"><label for="s-voice">Narration<small>A voice reads each fact aloud</small></label><span class="switch"><input id="s-voice" type="checkbox" ${S.settings.voice ? 'checked' : ''}><i></i></span></div>
-      <div class="set"><label for="s-vname">Voice</label><select id="s-vname">${voices.length ? voices.map(vo => `<option ${Narrator.voice && vo.name === Narrator.voice.name ? 'selected' : ''}>${esc(vo.name)}</option>`).join('') : '<option>Default voice</option>'}</select></div>
-      <div class="set"><label for="s-rate">Speed<small id="rate-v">×${S.settings.rate.toFixed(1)}</small></label><input id="s-rate" type="range" min="0.8" max="1.5" step="0.1" value="${S.settings.rate}"></div>` : ''}
-      <div class="set"><label for="s-auto">Auto-scroll<small>Move to the next fact when one ends</small></label><span class="switch"><input id="s-auto" type="checkbox" ${S.settings.auto ? 'checked' : ''}><i></i></span></div>
-      <div class="set"><label>History<small>See already-viewed facts again</small></label><button class="btn ghost" id="s-reset" style="padding:8px 14px">Clear</button></div>
+      ${TTS ? setRow('Narration', 'A voice reads each fact aloud', sw('s-voice', S.settings.voice), 's-voice')
+        + setRow('Voice', '', `<select id="s-vname">${voices.length ? voices.map(vo => `<option ${Narrator.voice && vo.name === Narrator.voice.name ? 'selected' : ''}>${esc(vo.name)}</option>`).join('') : '<option>Default voice</option>'}</select>`, 's-vname')
+        + setRow('Speed', `<span id="rate-v">×${S.settings.rate.toFixed(1)}</span>`, `<input id="s-rate" type="range" min="0.8" max="1.5" step="0.1" value="${S.settings.rate}">`, 's-rate')
+        : setRow('Narration', 'Not available on this device', '')}
     </div>
-    <p class="about">Anekdot · ${ITEMS.length} facts · last update: ${esc(lastUpdate)}<br>New facts every 2–3 days · Images &amp; sources: Wikipedia / Wikimedia Commons</p>
+    <h3 class="sec">Reading</h3>
+    <div class="settings">
+      ${setRow('Text size', '', `<div class="seg mini">${[[0.9, 'A'], [1, 'A'], [1.15, 'A']].map(([k, l], i) => `<button data-ts="${k}" class="${ts === k ? 'on' : ''}" style="font-size:${12 + i * 3}px">${l}</button>`).join('')}</div>`)}
+      ${setRow('Auto-scroll', 'Move to the next fact when one ends', sw('s-auto', S.settings.auto), 's-auto')}
+      ${setRow('Reduce motion', 'Calmer animations', sw('s-calm', S.settings.calm), 's-calm')}
+      ${setRow('Haptics', 'Little vibrations on answers and rewards', sw('s-hap', S.settings.haptics), 's-hap')}
+    </div>
+    <h3 class="sec">Daily habit</h3>
+    <div class="settings">
+      ${setRow('Daily goal', 'Facts to learn each day', `<select id="s-goal">${[3, 5, 10, 15].map(n => `<option value="${n}" ${S.goal === n ? 'selected' : ''}>${n} facts</option>`).join('')}</select>`, 's-goal')}
+      ${EXT.native?.canNotify ? setRow('Daily reminder', 'A gentle nudge for your Daily 5', `<select id="s-rem"><option value="">Off</option>${['08:00', '09:00', '12:30', '18:00', '20:00', '21:30'].map(t => `<option ${S.settings.reminder === t ? 'selected' : ''}>${t}</option>`).join('')}</select>`, 's-rem') : ''}
+      ${setRow('Music in videos', 'Soft background music in exported videos', sw('s-music', S.settings.music), 's-music')}
+    </div>
+    <h3 class="sec">Your data</h3>
+    <div class="settings">
+      ${setRow('Export', 'Download your likes, notes and progress', '<button class="btn ghost sm" id="s-export">Export</button>')}
+      ${setRow('Import', 'Restore from an export file', '<label class="btn ghost sm">Import<input id="s-import" type="file" accept="application/json,.json" hidden></label>')}
+      ${setRow('History', 'See already-viewed facts again', '<button class="btn ghost sm" id="s-reset">Clear</button>')}
+      ${setRow('Reset everything', 'Start over from scratch', '<button class="btn danger sm" id="s-wipe">Reset</button>')}
+    </div>
+    <h3 class="sec">About</h3>
+    <div class="settings links">
+      <a class="set" href="${PUBLIC_URL}privacy.html" target="_blank" rel="noopener"><label>Privacy policy<small>No account, no tracking, everything stays on your device</small></label>${ICON.ext}</a>
+      <a class="set" href="${PUBLIC_URL}support.html" target="_blank" rel="noopener"><label>Help &amp; support</label>${ICON.ext}</a>
+      <button class="set" id="s-credits"><label>Credits &amp; licences<small>Images and texts from Wikipedia / Wikimedia Commons</small></label>${ICON.next}</button>
+      <a class="set" href="${ISSUES_URL}?title=${encodeURIComponent('Feedback')}" target="_blank" rel="noopener"><label>Send feedback</label>${ICON.ext}</a>
+    </div>
+    <p class="about">Anekdot ${VERSION} · ${ITEMS.length} facts · last update: ${esc(lastUpdate)}<br>New facts every 2–3 days</p>
   </div>`;
   $('#edit-name').onclick = () => {
     const n = prompt('Your display name', S.name); if (n === null) return;
     const name = n.trim().slice(0, 24) || S.name;
     S.name = name; S.handle = norm(name).replace(/[^a-z0-9]+/g, '').slice(0, 16) || 'me'; save(); renderProfile();
   };
+  $('#new-post').onclick = () => go('create');
   $$('[data-follow]', v).forEach(b => b.onclick = () => setFollow(b.dataset.follow, !S.follows[b.dataset.follow]));
   wireTiles(v, S.posts.map(p => ({ ...p, mine: true })));
   if (TTS) {
@@ -810,11 +911,49 @@ function renderProfile() {
     $('#s-vname').onchange = e => { S.settings.voiceName = e.target.value; save(); Narrator.pick(); unlockAudio(); Narrator.speak('This is my voice.'); };
     $('#s-rate').oninput = e => { S.settings.rate = +e.target.value; $('#rate-v').textContent = '×' + S.settings.rate.toFixed(1); save(); };
   }
+  $$('[data-ts]', v).forEach(b => b.onclick = () => { S.settings.textScale = +b.dataset.ts; save(); applyPrefs(); $$('[data-ts]', v).forEach(x => x.classList.toggle('on', x === b)); });
   $('#s-auto').onchange = e => { S.settings.auto = e.target.checked; save(); };
+  $('#s-calm').onchange = e => { S.settings.calm = e.target.checked; save(); applyPrefs(); };
+  $('#s-hap').onchange = e => { S.settings.haptics = e.target.checked; save(); };
+  $('#s-music').onchange = e => { S.settings.music = e.target.checked; save(); };
+  $('#s-goal').onchange = e => { S.goal = +e.target.value; save(); emit('goal'); renderProfile(); };
+  const rem = $('#s-rem'); if (rem) rem.onchange = async e => { S.settings.reminder = e.target.value; save(); const ok = await EXT.native.setReminder(S.settings.reminder); if (!ok && S.settings.reminder) { toast('Allow notifications in Settings'); } else toast(S.settings.reminder ? `Reminder set for ${S.settings.reminder}` : 'Reminder off'); };
+  $('#s-export').onclick = () => {
+    const blob = new Blob([JSON.stringify({ app: 'anekdot', v: 1, exported: new Date().toISOString(), state: S }, null, 1)], { type: 'application/json' });
+    (EXT.native?.shareFile || downloadBlob)(blob, `anekdot-backup-${dayStr(0)}.json`, 'Anekdot backup');
+  };
+  $('#s-import').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const j = JSON.parse(await f.text()); if (j.app !== 'anekdot' || !j.state) throw 0;
+      if (!confirm('Replace your current progress with this backup?')) return;
+      localStorage.setItem(LS, JSON.stringify(j.state)); location.reload();
+    } catch { toast('That file is not an Anekdot backup'); }
+  };
   $('#s-reset').onclick = () => {
     if (!confirm('Clear your history? Facts you’ve already seen can show up first again. Your likes and saved facts are kept.')) return;
-    S.seen = {}; S.hist = []; S.learned = {}; S.aff = {}; save(); fySource.reset(); toast('History cleared'); renderProfile();
+    S.seen = {}; S.hist = []; S.aff = {}; save(); fySource.reset(); toast('History cleared'); renderProfile();
   };
+  $('#s-wipe').onclick = () => {
+    if (!confirm('Erase everything on this device: likes, saved facts, notes, posts, XP and badges? This cannot be undone.')) return;
+    localStorage.removeItem(LS); location.reload();
+  };
+  $('#s-credits').onclick = openCredits;
+  emit('profile', v);
+}
+function downloadBlob(blob, name) {
+  const u = URL.createObjectURL(blob), l = document.createElement('a');
+  l.href = u; l.download = name; document.body.append(l); l.click(); l.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 4000);
+}
+function openCredits() {
+  openSheet('Credits &amp; licences', `<div class="reader credits">
+    <p><b>Facts</b> are written for Anekdot and checked against their sources. Every fact links to the Wikipedia article it’s based on.</p>
+    <p><b>Photos</b> come from Wikipedia articles and Wikimedia Commons. Only freely licensed images are used (public domain or Creative Commons). The author and licence of each photo are shown under “Read” on every fact, with a link to the original file.</p>
+    <p><b>“Go deeper” texts</b> are extracts from Wikipedia, available under the <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a> licence.</p>
+    <p><b>Fonts</b>: Fraunces and Inter (SIL Open Font License).</p>
+    <p><b>Narration</b> uses your device’s built-in voices. Nothing is recorded or sent anywhere.</p>
+    <p>Anekdot is not affiliated with the Wikimedia Foundation.</p></div>`);
 }
 
 // ---------------------------------------------------------------- Create
@@ -943,40 +1082,103 @@ function openComments(a) {
 function openReader(a) {
   const c = cat(a.cat), src = sourceUrl(a);
   const e = Array.isArray(a.emoji) ? a.emoji.join(' ') : c.icon;
+  const reg = REGIONS[a.region];
   const w = openSheet(`${c.icon} ${esc(c.name)}`, `<div class="reader">
-      <div class="reader-emoji">${esc(e)}</div>
+      <div class="r-hero"><div class="r-img"></div><div class="reader-emoji">${esc(e)}</div></div>
+      <div class="r-credit"></div>
+      <div class="r-tags">${a.year != null ? `<span>🕰️ ${esc(fmtYear(a.year))}</span>` : ''}${reg ? `<span>${reg[1]} ${esc(reg[0])}</span>` : ''}<span>⏱️ ${Math.max(1, Math.round(nWords([a.title, ...a.text, a.more].join(' ')) / 3.3))} s read</span></div>
       <h2>${esc(a.title)}</h2>
       ${a.text.map(t => `<p>${wordsHTML(t, 0)}</p>`).join('')}
       ${a.more ? `<blockquote><b>💡 Did you know?</b><br>${esc(a.more)}</blockquote>` : ''}
       <div class="src">
-        ${src ? `<a class="pill" href="${esc(src)}" target="_blank" rel="noopener">${ICON.ext} ${a.source ? 'Source' : 'Read on Wikipedia'}</a>` : ''}
+        ${TTS ? `<button class="pill" data-listen>${ICON.volOn} Listen</button>` : ''}
+        ${src ? `<a class="pill" href="${esc(src)}" target="_blank" rel="noopener">${ICON.ext} ${a.source ? 'Source' : 'Wikipedia'}</a>` : ''}
         <button class="pill" data-share>${ICON.share} Share</button>
         ${a.mine ? `<button class="pill" data-delpost style="color:#ff8a87">Delete</button>` : ''}
       </div>
-      <p style="color:var(--faint);font-size:12.5px;margin-top:16px">Posted ${esc(fmtDate(a.added))}${(a.tags || []).length ? ' · ' + a.tags.map(t => '#' + esc(t.replace(/\s+/g, ''))).join(' ') : ''}</p>
+      ${a.wiki && !a.mine ? `<div class="deeper"><button class="btn ghost wide" data-deeper>🔎 Go deeper</button></div>` : ''}
+      <div class="related"></div>
+      <p class="r-foot">Posted ${esc(fmtDate(a.added))}${(a.tags || []).length ? ' · ' + a.tags.map(t => '#' + esc(t.replace(/\s+/g, ''))).join(' ') : ''}
+        ${a.mine ? '' : `<br><a href="${reportUrl(a)}" target="_blank" rel="noopener">Spotted a mistake? Tell us</a>`}</p>
     </div>`, '', c.color);
   $('[data-share]', w).onclick = () => { w.close(); openShare(a); };
   const d = $('[data-delpost]', w); if (d) d.onclick = () => { if (confirm('Delete this post?')) deletePost(a.id); };
+  const li = $('[data-listen]', w);
+  if (li) li.onclick = () => { unlockAudio(); const p = activePlayer(); p?.pause(true); Narrator.speak([a.title, ...a.text, a.more].filter(Boolean).join('. ')); li.innerHTML = `${ICON.volOn} Playing…`; };
+  const close0 = w.close; w.close = () => { Narrator.stop(); close0(); };
+  imageFor(a).then(u => { if (u) { const im = $('.r-img', w); im.style.backgroundImage = `url("${u.replace(/"/g, '%22')}")`; im.parentElement.classList.add('has'); } });
+  if (a.wiki && !a.mine) imageCredit(a.wiki).then(cr => { if (cr) $('.r-credit', w).innerHTML = `Photo: ${esc(cr.artist || 'Unknown')} · ${esc(cr.license || 'see file')} · <a href="${esc(cr.url)}" target="_blank" rel="noopener">Wikimedia Commons</a>`; });
+  const dp = $('[data-deeper]', w);
+  if (dp) dp.onclick = async () => {
+    dp.disabled = true; dp.textContent = 'Loading…';
+    const x = await wikiSummary(a.wiki);
+    $('.deeper', w).innerHTML = x ? `<h4>From Wikipedia · ${esc(x.title)}</h4><p>${esc(x.extract)}</p><p class="lic">Text from <a href="${esc(src)}" target="_blank" rel="noopener">Wikipedia</a>, CC BY-SA 4.0 · <a href="${esc(src)}" target="_blank" rel="noopener">Continue reading →</a></p>`
+      : '<p class="lic">Couldn’t reach Wikipedia. Check your connection.</p>';
+  };
+  const rel = related(a, 6);
+  if (rel.length) { const r = $('.related', w); r.innerHTML = `<h3 class="sec">More like this</h3><div class="hrow">${rel.map(tile).join('')}</div>`; wireTiles(r, rel); $$('[data-open]', r).forEach(b => b.addEventListener('click', () => w.close())); }
+}
+const reportUrl = a => `${ISSUES_URL}?title=${encodeURIComponent(`Mistake in ${a.id}`)}&body=${encodeURIComponent(`Fact: ${a.id} — ${a.title}\n\nWhat's wrong:\n\nSource (if you have one):\n`)}`;
+function related(a, n) {
+  const tags = new Set(a.tags || []);
+  return allItems().filter(x => x.id !== a.id && !x.mine)
+    .map(x => [(x.tags || []).filter(t => tags.has(t)).length * 3 + (x.cat === a.cat ? 2 : 0) + (x.region && x.region === a.region ? 1 : 0) + (a.year != null && x.year != null && Math.abs(a.year - x.year) < 40 ? 1 : 0) + Math.random(), x])
+    .sort((p, q) => q[0] - p[0]).slice(0, n).map(p => p[1]);
+}
+const WCACHE = {};
+async function wikiSummary(title) {
+  if (WCACHE['s:' + title]) return WCACHE['s:' + title];
+  try {
+    const r = await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.replace(/ /g, '_')) + '?redirect=true');
+    if (!r.ok) return null; const j = await r.json();
+    return (WCACHE['s:' + title] = { title: j.title, extract: j.extract });
+  } catch { return null; }
+}
+async function imageCredit(title) {
+  if (WCACHE['c:' + title] !== undefined) return WCACHE['c:' + title];
+  try {
+    const api = 'https://en.wikipedia.org/w/api.php?format=json&origin=*&action=query&redirects=1&';
+    const j = await (await fetch(api + 'prop=pageimages&piprop=name&titles=' + encodeURIComponent(title))).json();
+    const name = Object.values(j.query?.pages || {})[0]?.pageimage; if (!name) return (WCACHE['c:' + title] = null);
+    const k = await (await fetch(api + 'prop=imageinfo&iiprop=extmetadata&iiextmetadatafilter=Artist|LicenseShortName&titles=' + encodeURIComponent('File:' + name))).json();
+    const md = Object.values(k.query?.pages || {})[0]?.imageinfo?.[0]?.extmetadata || {};
+    const strip = h => { const d = document.createElement('div'); d.innerHTML = h || ''; return d.textContent.replace(/\s+/g, ' ').trim().slice(0, 80); };
+    return (WCACHE['c:' + title] = { artist: strip(md.Artist?.value), license: strip(md.LicenseShortName?.value), url: 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(name) });
+  } catch { return null; }
 }
 
 function shareText(a) { return `${a.title}\n\n${a.text.join(' ')}\n\n— via Anekdot`; }
-function shareLink(a) { return a.mine ? '' : location.origin + location.pathname + '#/a/' + encodeURIComponent(a.id); }
+function shareLink(a) { return a.mine ? '' : PUBLIC_URL + '#/a/' + encodeURIComponent(a.id); }
 async function copy(t, msg) {
   try { await navigator.clipboard.writeText(t); toast(msg); }
   catch { const ta = document.createElement('textarea'); ta.value = t; document.body.append(ta); ta.select(); try { document.execCommand('copy'); toast(msg); } catch { toast('Couldn’t copy'); } ta.remove(); }
 }
 function openShare(a) {
   const link = shareLink(a);
+  const studio = EXT.studio && !a.kind;
   const w = openSheet('Share', `<div class="share-grid">
-      ${navigator.share ? `<button data-s="native"><span class="ic">${ICON.share}</span>Share…</button>` : ''}
+      ${studio ? `<button data-s="video"><span class="ic grad">🎬</span>Video</button><button data-s="story"><span class="ic grad">🖼️</span>Story image</button>` : ''}
+      ${navigator.share || EXT.native?.isNative ? `<button data-s="native"><span class="ic">${ICON.share}</span>Share…</button>` : ''}
       ${link ? `<button data-s="link"><span class="ic">${ICON.link}</span>Copy link</button>` : ''}
       <button data-s="text"><span class="ic">${ICON.copy}</span>Copy text</button>
-    </div>`);
-  $$('[data-s]', w).forEach(b => b.onclick = async () => {
-    const s = b.dataset.s; w.close();
-    if (s === 'native') { try { await navigator.share({ title: a.title, text: shareText(a), ...(link ? { url: link } : {}) }); } catch {} }
+      ${studio ? `<button data-s="square"><span class="ic grad">◻️</span>Square post</button>` : ''}
+    </div>
+    ${a.mine ? '' : `<div class="share-more">
+      <button data-s="mute">🙈 Show less ${esc(cat(a.cat).name)}</button>
+      <a href="${reportUrl(a)}" target="_blank" rel="noopener" data-s="report">🚩 Report a mistake</a></div>`}`);
+  $$('[data-s]', w).forEach(b => b.onclick = async e => {
+    const s = b.dataset.s; if (s !== 'report') e.preventDefault(); w.close();
+    if (['native', 'link', 'text', 'video', 'story', 'square'].includes(s)) { S.stats.shared++; save(); emit('shared', a, s); }
+    if (s === 'native') {
+      const data = { title: a.title, text: shareText(a), ...(link ? { url: link } : {}) };
+      if (EXT.native?.isNative) EXT.native.shareText(data); else { try { await navigator.share(data); } catch {} }
+    }
     if (s === 'link') copy(link, 'Link copied');
     if (s === 'text') copy(shareText(a) + (link ? '\n' + link : ''), 'Fact copied');
+    if (s === 'video') EXT.studio.video(a);
+    if (s === 'story') EXT.studio.image(a, 'story');
+    if (s === 'square') EXT.studio.image(a, 'square');
+    if (s === 'mute') { S.muted[a.cat] = Date.now(); affinity(a.cat, -8); toast(`You’ll see less ${cat(a.cat).name}`); }
   });
 }
 
@@ -1003,8 +1205,8 @@ function wireChrome() {
     if (['ArrowDown', 'j', 'PageDown'].includes(e.key)) { e.preventDefault(); f.next(); }
     else if (['ArrowUp', 'k', 'PageUp'].includes(e.key)) { e.preventDefault(); f.prev(); }
     else if (e.key === ' ') { e.preventDefault(); p?.toggle(); }
-    else if (e.key === 'l' && a) setLike(a, !S.liked[a.id]);
-    else if (e.key === 's' && a) setSave(a, !S.saved[a.id]);
+    else if (e.key === 'l' && a && !a.kind) setLike(a, !S.liked[a.id]);
+    else if (e.key === 's' && a && !a.kind) setSave(a, !S.saved[a.id]);
     else if (e.key === 'm') setVoice(!S.settings.voice);
     else if (e.key === 'ArrowRight' && p instanceof CarouselPlayer) p.goto(p.idx + 1);
     else if (e.key === 'ArrowLeft' && p instanceof CarouselPlayer) p.goto(Math.max(0, p.idx - 1));
@@ -1015,7 +1217,21 @@ function wireChrome() {
   });
 }
 
+// ---------------------------------------------------------------- public API for js/*.js features
+const AK = window.AK = {
+  $, $$, esc, norm, dayStr, fmtDate, fmtYear, plural, rnd, wordsHTML, estimate, ICON, CATS, REGIONS, cat, S, save, saveNow,
+  on, emit, EXT, PUBLIC_URL, VERSION,
+  get META() { return META; }, get ITEMS() { return ITEMS; }, get BYID() { return BYID; },
+  allItems, imageFor, sourceUrl, Narrator, unlockAudio, markLearned, markSeen, affinity, confetti, motesHTML, countUp,
+  openSheet, openPage, closePage, openViewer, closeViewer, openReader, openShare, openChannel, toast, tile, wireTiles, gridHTML,
+  go, setFollow, renderProfile, related, downloadBlob, isNativeShell, activePlayer, activeFeed,
+  get viewerOpen() { return viewerOpen; }, get currentView() { return currentView; },
+  haptic(kind = 'light') { if (!S.settings.haptics) return; if (EXT.native?.haptic) EXT.native.haptic(kind); else if (navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(kind === 'success' ? [12, 40, 18] : kind === 'error' ? [30, 30, 30] : 8); },
+};
+(window.AKP || []).forEach(fn => { try { fn(AK); } catch (e) { console.error('feature failed', e); } });
+
 async function boot() {
+  applyPrefs();
   wireChrome();
   fyFeed = new Feed($('#feed-fy'), fySource);
   folFeed = new Feed($('#feed-fol'), folSource);
@@ -1027,14 +1243,19 @@ async function boot() {
     return;
   }
   prefetchImages();
+  emit('data');
+  const first = !S.onboarded && EXT.onboard;
+  if (first) fyFeed.suspended = true;
   fyFeed.load(fySource.more(8));
   setTimeout(() => $('#splash').classList.add('out'), 500);
+  if (first) EXT.onboard(() => { fySource.reset(); fyFeed.suspended = false; fyFeed.load(fySource.more(8)); });
   const m = location.hash.match(/^#\/a\/(.+)$/);
   if (m) {
     const a = BYID.get(decodeURIComponent(m[1]));
     if (a) openViewer([a, ...fySource.more(6).filter(x => x.id !== a.id)], a.id);
   }
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !isNativeShell()) navigator.serviceWorker.register('sw.js').catch(() => {});
+  emit('ready');
 }
 boot();
 })();

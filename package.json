@@ -1,0 +1,32 @@
+{
+  "name": "anekdot",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Anekdot: bite-sized, sourced facts in a vertical feed. Web app + iOS/Android shell (Capacitor).",
+  "scripts": {
+    "serve": "python3 -m http.server 8765",
+    "check": "python3 -I tools/check.py --online",
+    "build": "sh scripts/build-www.sh",
+    "assets": "npx @capacitor/assets generate --ios --android --iconBackgroundColor '#0b0d12' --splashBackgroundColor '#0b0d12'",
+    "ios:init": "npm run build && npx cap add ios && npm run assets && npx cap sync ios",
+    "ios": "npm run build && npx cap sync ios && npx cap open ios",
+    "android:init": "npm run build && npx cap add android && npm run assets && npx cap sync android",
+    "android": "npm run build && npx cap sync android && npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/browser": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/filesystem": "^7.0.0",
+    "@capacitor/haptics": "^7.0.0",
+    "@capacitor/ios": "^7.0.0",
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0",
+    "@capacitor/share": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.0.0"
+  }
+}
