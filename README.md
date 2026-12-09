@@ -13,7 +13,7 @@ A TikTok-style app made only of facts: history, geopolitics, science, space, nat
 - **Progress**: XP & levels, 27 badges, daily goal ring, streak, activity heatmap, onboarding with interests
 - **Settings**: voice/speed, text size, reduce motion, haptics, daily goal, daily reminder (native app), export/import/reset data, privacy & credits
 - **Anti-repetition algorithm**: already-seen facts sink, new ones rise, it learns your tastes, "show less" per channel, never the same category 3 times in a row
-- New facts **every Monday, Wednesday and Friday** (scheduled task `anekdot-new-facts`, instructions in `UPDATE.md`)
+- **15 new facts every Monday, Wednesday and Friday** (scheduled task `anekdot-new-facts`, instructions in `UPDATE.md`)
 - **App Store / Google Play ready** through Capacitor: see `APPSTORE.md`
 
 ## Run on your computer

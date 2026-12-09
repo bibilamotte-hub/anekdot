@@ -5,8 +5,8 @@ This file is read by the automatic update task (every Monday, Wednesday and Frid
 ## Steps
 
 1. Run `python3 -I tools/check.py --list` to see every topic that already exists. **Never repeat a topic**, even with different wording. Also avoid facts that are too close (same person, same event, same Wikipedia page).
-2. Write **8 new facts** in English and append them to the end of `items` in `data/anecdotes.json`:
-   - Spread them across categories, favouring the ones with the fewest facts (one fact per category if possible).
+2. Write **15 new facts** in English and append them to the end of `items` in `data/anecdotes.json`:
+   - Spread them across categories, favouring the ones with the fewest facts (about 2 per category).
    - Mix eras, continents and subjects (Asia, Africa, Oceania and the seas & poles have the fewest facts: favour them): history, geopolitics, science, space, nature, body & medicine, inventions, arts & culture.
    - About 1 in 4 should be `"format": "carrousel"`, the rest `"video"`.
 3. Set `"updated"` at the top of the file to today's date.
