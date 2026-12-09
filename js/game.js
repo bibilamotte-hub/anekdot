@@ -74,7 +74,7 @@
     w.className = 'reward' + (p.big ? ' big' : '');
     w.innerHTML = `<div class="rw-card"><div class="rw-rays"></div><div class="rw-icon">${p.icon}</div><small>${esc(p.kicker)}</small><h3>${esc(p.title)}</h3><p>${esc(p.text || '')}</p><button class="btn accent">Nice!</button></div>`;
     $('#app').append(w);
-    requestAnimationFrame(() => w.classList.add('on'));
+    setTimeout(() => w.classList.add('on'), 30);
     AK.haptic('success');
     AK.confetti($('.rw-card', w));
     const close = () => { w.classList.remove('on'); setTimeout(() => { w.remove(); nextPopup(); }, 300); };
@@ -157,6 +157,22 @@
   AK.on('shared', () => { addXP(5, 'share'); checkBadges(); });
   AK.on('progress', checkBadges);
   AK.on('goal', refreshRing);
+  // ------------------------------------------------------------ first-use gesture tips
+  function coach() {
+    if (S.coached || AK.currentView !== 'feed' || AK.viewerOpen) return;
+    S.coached = true; save();
+    const w = document.createElement('div');
+    w.id = 'coach';
+    w.innerHTML = `<div class="co-hand">👆</div>
+      <ul><li><b>Swipe up</b><span>next fact</span></li><li><b>Tap</b><span>pause / play</span></li><li><b>Double-tap</b><span>like ❤️</span></li><li><b>🔊 top right</b><span>narration</span></li></ul>
+      <button class="btn accent">Got it</button>`;
+    $('#app').append(w);
+    setTimeout(() => w.classList.add('on'), 30);
+    const close = () => { w.classList.remove('on'); setTimeout(() => w.remove(), 300); AK.unlockAudio(); };
+    w.onclick = close; setTimeout(() => { if (w.isConnected) close(); }, 9000);
+  }
+  AK.on('ready', () => { if (S.onboarded && !S.coached) setTimeout(coach, 2200); });
+
   AK.on('ready', () => { refreshRing(); $('#goal-ring').onclick = () => { AK.unlockAudio(); openGoalSheet(); }; setTimeout(checkBadges, 1500); });
 
   AK.EXT.game = { addXP, levelOf, titleOf, checkBadges, todayCount, heatmapHTML, queuePopup, BADGES };
@@ -200,7 +216,7 @@
       w.classList.add('out'); setTimeout(() => w.remove(), 500);
       refreshRing();
       done();
-      setTimeout(() => AK.toast('Swipe up for the next fact ↑'), 900);
+      setTimeout(coach, 800);
     };
     render();
     $('#app').append(w);

@@ -1,5 +1,5 @@
 /* Anekdot service worker: app works offline, always fetches the latest facts when online. */
-const CACHE = 'anekdot-v3';
+const CACHE = 'anekdot-v4';
 const SHELL = ['./', 'index.html', 'styles.css', 'features.css', 'app.js', 'js/native.js', 'js/game.js', 'js/play.js', 'js/studio.js', 'data/anecdotes.json', 'manifest.webmanifest', 'icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

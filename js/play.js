@@ -366,7 +366,42 @@
     const all = facts();
     return `<div class="regions">${Object.entries(REGIONS).map(([k, [n, e]], i) => `<button class="reg" data-reg="${k}" style="--i:${i}"><span>${e}</span><b>${esc(n)}</b><small>${all.filter(a => a.region === k).length}</small></button>`).join('')}</div>`;
   };
+  // ================================================================ SERIES (curated playlists from data/anecdotes.json)
+  const seriesList = () => (AK.META.series || []).map(s => ({ ...s, items: s.ids.map(id => AK.BYID.get(id)).filter(Boolean) })).filter(s => s.items.length >= 3);
+  const seriesDone = s => s.items.filter(a => S.learned[a.id]).length;
+  function openSeries(id) {
+    const s = seriesList().find(x => x.id === id); if (!s) return;
+    const start = s.items.find(a => !S.learned[a.id]) || s.items[0];
+    AK.openViewer(s.items, start.id);
+    AK.toast(`${s.emoji} ${s.title} · ${seriesDone(s)}/${s.items.length}`);
+  }
+  const seriesHTML = () => `<div class="hrow series">${seriesList().map((s, i) => {
+    const d = seriesDone(s), n = s.items.length;
+    return `<button class="ser" data-ser="${esc(s.id)}" style="--c:${esc(s.color || '#E9B44C')};--i:${i}"><span class="ser-bg" data-serbg="${esc(s.items[0].id)}"></span>
+      <span class="ser-e">${esc(s.emoji)}</span><span class="ser-t"><b>${esc(s.title)}</b><small>${d === n ? '✓ Completed' : `${n} facts${d ? ` · ${d} done` : ''}`}</small>
+      <span class="ser-bar"><i style="width:${Math.round(d / n * 100)}%"></i></span></span></button>`;
+  }).join('')}</div>`;
+  const wireSeries = root => {
+    $$('[data-serbg]', root).forEach(el => bgImg(el, AK.BYID.get(el.dataset.serbg)));
+    $$('[data-ser]', root).forEach(b => b.onclick = () => { AK.unlockAudio(); openSeries(b.dataset.ser); });
+  };
+  AK.on('learned', a => {
+    S.seriesDone = S.seriesDone || {};
+    for (const s of seriesList()) {
+      if (S.seriesDone[s.id] || !s.ids.includes(a.id) || seriesDone(s) < s.items.length) continue;
+      S.seriesDone[s.id] = Date.now(); save(); xp(40, 'series');
+      AK.EXT.game?.queuePopup({ icon: s.emoji, kicker: 'Series complete', title: s.title, text: `All ${s.items.length} facts · +40 XP` });
+    }
+  });
+
   AK.on('explore', body => {
+    if (seriesList().length) {
+      const top = document.createElement('div');
+      top.innerHTML = `<h3 class="sec">Series</h3>${seriesHTML()}`;
+      const sugg = $('.suggest', body);
+      sugg ? sugg.after(top) : body.prepend(top);
+      wireSeries(top);
+    }
     const box = document.createElement('div');
     box.innerHTML = `<h3 class="sec">Around the world</h3>${regionsHTML()}
       <button class="tm-banner" data-tm><span>🕰️</span><div><b>Time Machine</b><small>Travel 4,500 years of history, one fact at a time</small></div>${ICON.next}</button>`;
@@ -486,9 +521,11 @@
         <button class="mode m5" data-m="chq"><span>🎯</span><b>Channel quiz</b><small>Test one topic</small></button>
         <button class="mode m6" data-m="world"><span>🌍</span><b>Around the world</b><small>Facts by region</small></button>
       </div>
-      <div class="qstats"><div><b>${S.quiz.played}</b><span>quizzes</span></div><div><b>${acc}%</b><span>accuracy</span></div><div><b>${S.quiz.best}</b><span>best score</span></div><div><b>${Object.keys(S.knew).length}</b><span>cards</span></div></div>
+      ${seriesList().length ? `<h3 class="sec">Series</h3>${seriesHTML()}` : ''}
+      <div class="qstats"><div><b>${S.quiz.played}</b><span>quizzes</span></div><div><b>${S.quiz.answered ? acc + "%" : "–"}</b><span>accuracy</span></div><div><b>${S.quiz.best}</b><span>best score</span></div><div><b>${Object.keys(S.knew).length}</b><span>cards</span></div></div>
     </div>`;
     bgImg($('.d-bg', v), hero);
+    wireSeries(v);
     $('[data-daily]', v).onclick = () => { AK.unlockAudio(); openDaily(); };
     $$('[data-m]', v).forEach(b => b.onclick = () => {
       AK.unlockAudio(); AK.haptic('light');
@@ -498,5 +535,5 @@
   };
   AK.on('progress', () => { if (AK.currentView === 'play' && !AK.viewerOpen && !$('#page').classList.contains('open')) AK.EXT.views.play($('#view-play')); });
 
-  AK.EXT.play = { openQuiz, openDeck, openTimeMachine, openListen, openDaily, makeQuestion, numberQ };
+  AK.EXT.play = { openSeries, openQuiz, openDeck, openTimeMachine, openListen, openDaily, makeQuestion, numberQ };
 });

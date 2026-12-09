@@ -9,9 +9,10 @@ This file is read by the automatic update task (every Monday, Wednesday and Frid
    - Spread them across categories, favouring the ones with the fewest facts (about 2 per category).
    - Mix eras, continents and subjects (Asia, Africa, Oceania and the seas & poles have the fewest facts: favour them): history, geopolitics, science, space, nature, body & medicine, inventions, arts & culture.
    - About 1 in 4 should be `"format": "carrousel"`, the rest `"video"`.
-3. Set `"updated"` at the top of the file to today's date.
-4. Run `python3 -I tools/check.py --online`. Fix every ✗ error (usually a Wikipedia title that doesn't exist: search en.wikipedia.org for the exact article title). A "no image" warning is acceptable but prefer a page that has an image. If Wikipedia is rate-limiting, wait a minute and retry.
-5. If the folder is a git repository with a remote, commit (`Add N new facts`) and push so the published app (and the iPhone) gets them.
+3. If a new fact clearly fits one of the `series` at the top of the file (myths busted, happy accidents, strange borders, animal superpowers, mind-bending space, medicine's strange past, ancient wonders, small countries), append its id to that series' `ids`.
+4. Set `"updated"` at the top of the file to today's date.
+5. Run `python3 -I tools/check.py --online`. Fix every ✗ error (usually a Wikipedia title that doesn't exist: search en.wikipedia.org for the exact article title). A "no image" warning is acceptable but prefer a page that has an image. If Wikipedia is rate-limiting, wait a minute and retry.
+6. If the folder is a git repository with a remote, commit (`Add N new facts`) and push so the published app (and the iPhone) gets them.
 
 ## Format of one fact
 

@@ -76,7 +76,7 @@ const REGIONS = {
 };
 const PUBLIC_URL = 'https://bibilamotte-hub.github.io/anekdot/';
 const ISSUES_URL = 'https://github.com/bibilamotte-hub/anekdot/issues/new';
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const fmtYear = y => y == null ? '' : y < 0 ? `${-y} BC` : String(y);
 
 // tiny event bus + extension registry (features live in js/*.js)
@@ -626,7 +626,14 @@ class Feed {
     if (!this.suspended) this.begin();
     if (this.source) {
       const slides = this.el.children;
-      if ([...slides].indexOf(s) >= slides.length - 3) this.append(this.source.more(6));
+      const idx = [...slides].indexOf(s);
+      if (idx >= slides.length - 3) this.append(this.source.more(6));
+      // keep memory low on long sessions: drop slides far behind you
+      if (idx > 30) {
+        const drop = [...slides].slice(0, idx - 12), h = this.el.clientHeight;
+        drop.forEach(d => { this.io.unobserve(d); this.near.unobserve(d); d.player?.stop(); d.remove(); });
+        this.el.scrollTop -= drop.length * h;
+      }
     }
   }
   begin() {
@@ -771,7 +778,11 @@ function renderExploreBody() {
   const all = allItems();
   const fresh = [...all].filter(a => !a.mine).sort((x, y) => (y.added || '').localeCompare(x.added || '') || Math.random() - 0.5).slice(0, 12);
   const unseen = all.filter(a => !S.seen[a.id]).sort(() => Math.random() - 0.5).slice(0, 18);
+  const tagCount = {};
+  all.forEach(a => (a.tags || []).forEach(t => { tagCount[t] = (tagCount[t] || 0) + 1; }));
+  const sugg = Object.entries(tagCount).sort((x, y) => y[1] - x[1]).slice(0, 28).map(x => x[0]).sort(() => Math.random() - 0.5).slice(0, 9);
   body.innerHTML = `
+    <div class="suggest">${sugg.map(t => `<button class="chip-btn" data-q="${esc(t)}">#${esc(t)}</button>`).join('')}</div>
     <h3 class="sec">Channels</h3>
     <div class="cats">${Object.entries(CATS).map(([k, c], i) => {
       const n = all.filter(a => a.cat === k).length, seen = all.filter(a => a.cat === k && S.seen[a.id]).length;
@@ -783,6 +794,7 @@ function renderExploreBody() {
     <h3 class="sec">Not seen yet</h3>
     <div id="ex-unseen">${gridHTML(unseen) || '<div class="no-cmt">You’ve seen everything! New facts drop every 2–3 days.</div>'}</div>`;
   $$('.cat', body).forEach(b => b.onclick = () => openChannel(b.dataset.cat));
+  $$('[data-q]', body).forEach(b => b.onclick = () => { const inp = $('#view-explore input'); inp.value = b.dataset.q; exploreQuery = b.dataset.q; renderExploreBody(); });
   wireTiles($('#ex-new', body), fresh);
   wireTiles($('#ex-unseen', body), unseen);
   emit('explore', body);
@@ -1239,7 +1251,8 @@ async function boot() {
   updateSoundUI();
   try { await loadData(); }
   catch (e) {
-    $('#splash').innerHTML = `<div class="logo">Anek<span>dot</span></div><p style="max-width:280px;text-align:center">Couldn’t load the facts.<br>Open the app through a web server (see README), not by double-clicking the file.</p>`;
+    $('#splash').innerHTML = `<div class="logo">Anek<span>dot</span></div><p style="max-width:280px;text-align:center">Couldn’t load the facts.<br>Check your internet connection and try again.</p><button class="btn accent" id="retry" style="margin-top:14px">Try again</button>`;
+    $('#retry').onclick = () => location.reload();
     return;
   }
   prefetchImages();

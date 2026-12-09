@@ -110,6 +110,11 @@ def main():
                     warns.append(f"{wikis[t]}: no image for '{t}' (graphic background will be used)")
             time.sleep(1)
 
+    for se in data.get("series", []):
+        for sid in se.get("ids", []):
+            if sid not in ids:
+                errors.append(f"series {se.get('id')}: unknown fact id {sid}")
+
     counts = {}
     for it in items:
         counts[it.get("cat")] = counts.get(it.get("cat"), 0) + 1
